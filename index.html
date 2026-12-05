@@ -2,14 +2,8 @@
 <html lang="it">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>Beach Volley Championship Manager</title>
-<link rel="manifest" href="manifest.json">
-<meta name="theme-color" content="#1e3a5f">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Beach Volley">
-<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <style>
   :root {
     --bg: #0f172a;
@@ -24,6 +18,7 @@
     --radius: 10px;
   }
   * { margin:0; padding:0; box-sizing:border-box; }
+  :root { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
   body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); min-height:100vh; padding-bottom: 60px; }
 
   .header { background: linear-gradient(135deg, #1e3a5f, #0f172a); padding: 16px; text-align:center; border-bottom: 2px solid var(--accent); }
@@ -95,11 +90,28 @@
   .warn { display:none; background:#78350f; color:#fde68a; text-align:center; padding:8px; font-size:.8em; cursor:pointer; }
   .modal.wide { max-width:380px; text-align:left; max-height:90vh; overflow:auto; }
 </style>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 </head>
 <body>
 
 <div class="header">
   <h1>🏐 Beach Volley <span>Championship</span></h1>
+</div>
+
+<div id="cloudBar" style="display:none;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;padding:6px 10px;font-size:.8em;background:var(--card);border-bottom:1px solid var(--border,#334155)">
+  <span id="cloudStatus"></span>
+  <button class="btn btn-sm btn-blue" id="cloudBtn" onclick="cloudToggle()"></button>
+  <button class="btn btn-sm btn-green" id="cloudSeed" style="display:none" onclick="cloudSeed()">Carica dati di questo dispositivo online</button>
+</div>
+<div id="cloudBg" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:9999;align-items:center;justify-content:center;padding:16px">
+  <div style="background:var(--card);border-radius:12px;padding:16px;width:100%;max-width:320px">
+    <h3 style="margin-bottom:8px">🔑 Sblocca la modifica</h3>
+    <input id="cloudPw" type="password" placeholder="Password" autocomplete="current-password" style="width:100%;margin-bottom:10px" onkeydown="if(event.key==='Enter')cloudUnlock()">
+    <div class="row"><button class="btn btn-primary" onclick="cloudUnlock()">Sblocca</button><button class="btn btn-blue" onclick="document.getElementById('cloudBg').style.display='none'">Annulla</button></div>
+  </div>
 </div>
 
 <div class="warn" id="backupWarn" onclick="document.querySelector('[data-tab=data]').click()"></div>
@@ -330,8 +342,8 @@
     <div class="row"><span style="width:42px;font-size:.8em">Set 2</span><input id="mmA2" type="number" style="width:64px"><span>-</span><input id="mmB2" type="number" style="width:64px"></div>
     <div class="row"><span style="width:42px;font-size:.8em">Set 3</span><input id="mmA3" type="number" style="width:64px"><span>-</span><input id="mmB3" type="number" style="width:64px"></div>
     <div class="row"><select id="mmWin" style="flex:1"><option value="">Vincitore: automatico dai set</option><option value="A">Vince A (G1+G2)</option><option value="B">Vince B (G3+G4)</option></select></div>
-    <label class="row" style="font-size:.82em"><input type="checkbox" id="mmElo" checked> Conta per Elo</label>
-    <label class="row" style="font-size:.82em"><input type="checkbox" id="mmStats" checked> Conta nelle statistiche</label>
+    <label class="row" style="font-size:.82em"><input type="checkbox" id="mmElo" checked> Calcola l'Elo</label>
+    <label class="row" style="font-size:.82em"><input type="checkbox" id="mmStats" checked> Conta per classifiche e statistiche</label>
     <div class="row" style="justify-content:flex-end"><button class="btn btn-blue" onclick="closeMM()">Annulla</button><button class="btn btn-primary" onclick="saveMM()">Salva</button></div>
   </div>
 </div>
@@ -424,7 +436,145 @@ function loadDB() {
 }
 
 function saveDB() {
+  if (CLOUD_ON && !canWrite()) return;
   try { localStorage.setItem('bv_champ', JSON.stringify(DB)); } catch(e) {}
+  if (CLOUD_ON) { cloud.dirty = true; clearTimeout(cloud.timer); cloud.timer = setTimeout(cloudPush, 700); }
+}
+
+// ===== CLOUD SYNC (Supabase) =====
+// Compila queste due righe con i dati del tuo progetto Supabase.
+// Se restano vuote l'app funziona come prima, solo sul dispositivo.
+const CLOUD_URL = 'https://vgzlkipnarjcmwedwhnx.supabase.co';   // es. 'https://abcdefgh.supabase.co'
+const CLOUD_KEY = 'sb_publishable_DyNgcwCPvX0U-iGXkG1_pg_6BRmK1U3';   // chiave "anon" / "publishable" (MAI la service_role)
+
+const CLOUD_ON = /^https:\/\/.+/.test(CLOUD_URL) && CLOUD_KEY.length > 20;
+const cloud = { version:null, pw:null, dirty:false, busy:false, timer:null, emptyRemote:false, state:'' };
+try { cloud.pw = localStorage.getItem('bv_pw') || null; } catch(e) {}
+function canWrite(){ return !CLOUD_ON || !!cloud.pw; }
+function cloudHeaders(){
+  const h = { apikey: CLOUD_KEY, 'Content-Type': 'application/json' };
+  if (CLOUD_KEY.startsWith('eyJ')) h.Authorization = 'Bearer ' + CLOUD_KEY;
+  return h;
+}
+async function cloudGet(cols){
+  const r = await fetch(CLOUD_URL + '/rest/v1/app_state?id=eq.1&select=' + cols, { headers: cloudHeaders(), cache: 'no-store' });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const a = await r.json();
+  return a[0] || null;
+}
+async function cloudRpc(fn, body){
+  const r = await fetch(CLOUD_URL + '/rest/v1/rpc/' + fn, { method:'POST', headers: cloudHeaders(), body: JSON.stringify(body) });
+  const t = await r.text(); let j = null;
+  try { j = JSON.parse(t); } catch(e) {}
+  if (!r.ok) throw new Error((j && j.message) || ('HTTP ' + r.status));
+  return j;
+}
+function cloudRender(){
+  const bar = document.getElementById('cloudBar');
+  if (!CLOUD_ON) { bar.style.display = 'none'; return; }
+  bar.style.display = 'flex';
+  const w = canWrite();
+  const st = { saving:'salvataggio…', ok:'sincronizzato ✓', err:'offline ⚠️' }[cloud.state] || '';
+  document.getElementById('cloudStatus').textContent = (w ? '✏️ Modifica attiva' : '🔒 Sola lettura') + (st ? ' · ' + st : '');
+  document.getElementById('cloudBtn').textContent = w ? 'Blocca' : 'Sblocca';
+  document.getElementById('cloudSeed').style.display = (w && cloud.emptyRemote && DB.players.length) ? '' : 'none';
+}
+function cloudApply(row){
+  cloud.version = row.version;
+  const d = row.data;
+  if (d && Array.isArray(d.players) && d.players.length) {
+    DB = d; cloud.emptyRemote = false;
+    try { localStorage.setItem('bv_champ', JSON.stringify(DB)); } catch(e) {}
+    refreshAll();
+  } else {
+    cloud.emptyRemote = true;
+  }
+  cloudRender();
+}
+async function cloudPoll(){
+  if (!CLOUD_ON || cloud.dirty || cloud.busy || document.hidden) return;
+  try {
+    const r = await cloudGet('version');
+    if (r && r.version !== cloud.version) {
+      const f = await cloudGet('data,version');
+      if (f && !cloud.dirty && !cloud.busy) cloudApply(f);
+    }
+    cloud.state = 'ok';
+  } catch(e) { cloud.state = 'err'; }
+  cloudRender();
+}
+async function cloudPush(){
+  if (!CLOUD_ON || !canWrite()) return;
+  if (cloud.busy) { cloud.dirty = true; clearTimeout(cloud.timer); cloud.timer = setTimeout(cloudPush, 700); return; }
+  cloud.busy = true; cloud.dirty = false; cloud.state = 'saving'; cloudRender();
+  try {
+    if (cloud.version === null) { const r = await cloudGet('version'); cloud.version = r ? r.version : 0; }
+    cloud.version = await cloudRpc('save_state', { p_password: cloud.pw, p_data: DB, p_expected_version: cloud.version });
+    cloud.emptyRemote = false; cloud.state = 'ok';
+  } catch(e) {
+    const m = String(e.message);
+    if (m.includes('version_conflict')) {
+      cloud.state = 'ok';
+      toast('Qualcuno ha modificato nel frattempo: ho ricaricato i dati online. Rifai la tua modifica.', true);
+      const f = await cloudGet('data,version').catch(() => null);
+      if (f) cloudApply(f);
+    } else if (m.includes('wrong_password')) {
+      cloud.pw = null; cloud.state = 'ok';
+      try { localStorage.removeItem('bv_pw'); } catch(x) {}
+      toast('Password cambiata o errata: modifica bloccata', true);
+    } else {
+      cloud.state = 'err'; cloud.dirty = true;
+      clearTimeout(cloud.timer); cloud.timer = setTimeout(cloudPush, 5000);
+    }
+  }
+  cloud.busy = false; cloudRender();
+}
+function cloudToggle(){
+  if (canWrite()) {
+    cloud.pw = null;
+    try { localStorage.removeItem('bv_pw'); } catch(e) {}
+    cloudRender(); toast('Modifica bloccata'); return;
+  }
+  document.getElementById('cloudPw').value = '';
+  document.getElementById('cloudBg').style.display = 'flex';
+  setTimeout(() => document.getElementById('cloudPw').focus(), 50);
+}
+async function cloudUnlock(){
+  const pw = document.getElementById('cloudPw').value;
+  if (!pw) return;
+  try {
+    const ok = await cloudRpc('check_password', { p_password: pw });
+    if (ok === true) {
+      cloud.pw = pw;
+      try { localStorage.setItem('bv_pw', pw); } catch(e) {}
+      document.getElementById('cloudBg').style.display = 'none';
+      toast('Modifica attiva');
+    } else toast('Password errata', true);
+  } catch(e) { toast('Errore di connessione', true); }
+  cloudRender();
+}
+async function cloudSeed(){
+  if (await confirmAction('Il database online è vuoto. Carico i dati di questo dispositivo?')) { await cloudPush(); toast('Dati caricati online'); }
+}
+document.addEventListener('click', e => {
+  if (!CLOUD_ON || canWrite()) return;
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.closest('#cloudBar,#cloudBg')) return;
+  const oc = b.getAttribute('onclick') || '';
+  if (/exportData|copyText|classList\.remove|closeMM/.test(oc)) return;
+  e.stopPropagation(); e.preventDefault();
+  toast('🔒 Sola lettura: premi "Sblocca" in alto e inserisci la password', true);
+}, true);
+function cloudInit(){
+  cloudRender();
+  if (!CLOUD_ON) return;
+  cloudGet('data,version').then(r => { if (r) cloudApply(r); cloud.state = 'ok'; cloudRender(); })
+    .catch(() => { cloud.state = 'err'; cloudRender(); });
+  if (cloud.pw) cloudRpc('check_password', { p_password: cloud.pw }).then(ok => {
+    if (ok !== true) { cloud.pw = null; try { localStorage.removeItem('bv_pw'); } catch(e) {} cloudRender(); }
+  }).catch(() => {});
+  setInterval(cloudPoll, 5000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) cloudPoll(); });
 }
 
 // ===== TABS =====
@@ -481,61 +631,48 @@ function calcMarginMultiplier(diff) {
   return Math.log(Math.abs(diff) + 1) * 0.5 + 1;
 }
 
+function noSt(m){ return m.noStats!==undefined ? !!m.noStats : !!m.noElo; }
 function updateElo(match) {
-  if (match.noElo && match.noStats) return;
+  if (match.noElo && noSt(match)) return;
+  const K = 24;
   const p1 = DB.players.find(p => p.id === match.team1[0]);
   const p2 = DB.players.find(p => p.id === match.team1[1]);
   const p3 = DB.players.find(p => p.id === match.team2[0]);
   const p4 = DB.players.find(p => p.id === match.team2[1]);
   if (!p1||!p2||!p3||!p4) return;
 
+  const rA = p1.elo + p2.elo, rB = p3.elo + p4.elo;
+  const eA = calcExpected(rA, rB), eB = 1 - eA;
   const sA = match.winner === 'A' ? 1 : 0, sB = 1 - sA;
+  let M = 1;
+  if (match.scoreA !== null && match.scoreB !== null) M = calcMarginMultiplier(match.scoreA - match.scoreB);
 
+  const dA = K * (sA - eA) * M, dB = K * (sB - eB) * M;
   if (!match.noElo) {
-    const K = 24;
-    const rA = p1.elo + p2.elo, rB = p3.elo + p4.elo;
-    const eA = calcExpected(rA, rB), eB = 1 - eA;
-    let M = 1;
-    if (match.scoreA !== null && match.scoreB !== null) M = calcMarginMultiplier(match.scoreA - match.scoreB);
-    const dA = K * (sA - eA) * M, dB = K * (sB - eB) * M;
     p1.elo += dA; p2.elo += dA; p3.elo += dB; p4.elo += dB;
     match.eloChanges = {[p1.id]:dA,[p2.id]:dA,[p3.id]:dB,[p4.id]:dB};
   }
+  if (noSt(match)) return;
 
-  if (!match.noStats) {
-    [p1,p2].forEach(p => { p.matchesPlayed++; sA===1?p.wins++:p.losses++; if(match.scoreA!==null){p.pointsFor+=(match.scoreA||0);p.pointsAgainst+=(match.scoreB||0)} });
-    [p3,p4].forEach(p => { p.matchesPlayed++; sB===1?p.wins++:p.losses++; if(match.scoreB!==null){p.pointsFor+=(match.scoreB||0);p.pointsAgainst+=(match.scoreA||0)} });
-  }
+  [p1,p2].forEach(p => { p.matchesPlayed++; sA===1?p.wins++:p.losses++; if(match.scoreA!==null){p.pointsFor+=(match.scoreA||0);p.pointsAgainst+=(match.scoreB||0)} });
+  [p3,p4].forEach(p => { p.matchesPlayed++; sB===1?p.wins++:p.losses++; if(match.scoreB!==null){p.pointsFor+=(match.scoreB||0);p.pointsAgainst+=(match.scoreA||0)} });
 }
 
 // ===== TOURNAMENT =====
-function updateFormatOptions(){
-  const type=document.getElementById('tType').value;
-  const fmt=document.getElementById('tFormat');
-  fmt.disabled=false;
-  Array.from(fmt.options).forEach(o=>{
-    if(type==='rot'){
-      // giallo: only libero and gialli-elim
-      o.hidden=!['libero','gialli-elim'].includes(o.value);
-    } else {
-      // fixed: everything except gialli-elim
-      o.hidden=o.value==='gialli-elim';
-    }
-  });
-  if(fmt.selectedOptions[0]?.hidden) fmt.value=type==='rot'?'libero':'libero';
+const ALL_FORMATS=[['libero','Libero (manuale)'],['round-robin',"All'italiana"],['single-elim','Eliminazione diretta'],['groups-elim','Gironi + Eliminazione'],['gialli-elim','Gironi Gialli + Eliminazione']];
+function setFormatOptions(sel,type,keep){
+  const cur=keep||sel.value;
+  const allowed=type==='rot'?['libero','gialli-elim']:['libero','round-robin','single-elim','groups-elim'];
+  const list=ALL_FORMATS.filter(([v])=>allowed.includes(v)||v===keep);
+  sel.innerHTML=list.map(([v,l])=>`<option value="${v}">${l}</option>`).join('');
+  sel.value=list.some(([v])=>v===cur)?cur:'libero';
+  sel.disabled=false;
 }
-function updateEditFormatOptions(){
-  const type=document.getElementById('tEditType').value;
-  const fmt=document.getElementById('tEditFormat');
-  fmt.disabled=false;
-  Array.from(fmt.options).forEach(o=>{
-    if(type==='rot'){
-      o.hidden=!['libero','gialli-elim'].includes(o.value);
-    } else {
-      o.hidden=o.value==='gialli-elim';
-    }
-  });
-  if(fmt.selectedOptions[0]?.hidden) fmt.value=type==='rot'?'libero':'libero';
+function updateFormatOptions(){
+  setFormatOptions(document.getElementById('tFormat'),document.getElementById('tType').value);
+}
+function updateEditFormatOptions(keep){
+  setFormatOptions(document.getElementById('tEditFormat'),document.getElementById('tEditType').value,typeof keep==='string'?keep:undefined);
 }
 
 function formatLabel(f){
@@ -855,7 +992,7 @@ function renderPairStats() {
   const vs=document.getElementById('pairMode').value==='vs';
 
   const pairs={};
-  DB.matches.filter(m=>!m.noStats).forEach(m=>{
+  DB.matches.filter(m=>!noSt(m)).forEach(m=>{
     if(vs){ m.team1.forEach(x=>m.team2.forEach(y=>{ const a=Math.min(x,y),b=Math.max(x,y),k=a+'-'+b; if(!pairs[k]) pairs[k]={a,b,games:0,w:0,l:0}; pairs[k].games++; ((a===x)===(m.winner==='A'))?pairs[k].w++:pairs[k].l++; })); return; }
     [[m.team1,m.winner==='A'],[m.team2,m.winner==='B']].forEach(([team,won])=>{
       if(team.length<2) return;
@@ -937,7 +1074,7 @@ function renderH2H(){
   // Track matches for details
   const togMatches=[], vsMatches=[];
 
-  DB.matches.filter(m=>!m.noStats).forEach(m=>{
+  DB.matches.filter(m=>!noSt(m)).forEach(m=>{
     const t1Has=m.team1.includes(idA)&&m.team1.includes(idB);
     const t2Has=m.team2.includes(idA)&&m.team2.includes(idB);
     if(t1Has||t2Has){
@@ -1052,16 +1189,10 @@ function recomputeAll(){
   DB.matches.forEach(m=>{ delete m.eloChanges; updateElo(m); });
 }
 
-function matchRow(m,first,showToggles){
+function matchRow(m,first){
   const t=ids=>ids.map(pn).join('+'), w=m.winner==='A';
-  const badges=(m.noElo?' <span class="badge badge-gold" style="font-size:.65em">no Elo</span>':'')+(m.noStats?' <span class="badge" style="font-size:.65em;background:var(--red);color:#fff">no Stats</span>':'');
-  let toggleBtns='';
-  if(showToggles){
-    const eloC=m.noElo?'btn-red':'btn-green', eloL=m.noElo?'Elo ✗':'Elo ✓';
-    const statC=m.noStats?'btn-red':'btn-green', statL=m.noStats?'Stats ✗':'Stats ✓';
-    toggleBtns=`<button class="btn btn-sm ${eloC}" style="font-size:.6em;padding:1px 4px" onclick="toggleFlag(${m.id},'noElo')">${eloL}</button> <button class="btn btn-sm ${statC}" style="font-size:.6em;padding:1px 4px" onclick="toggleFlag(${m.id},'noStats')">${statL}</button> `;
-  }
-  return `<tr><td>${first}</td><td style="${w?'color:var(--green)':''}">${t(m.team1)}</td><td><strong>${scoreText(m)}</strong>${badges}</td><td style="${!w?'color:var(--green)':''}">${t(m.team2)}</td><td style="white-space:nowrap">${toggleBtns}<button class="btn btn-sm btn-blue" onclick="openMM(${m.id})">✏️</button> <button class="btn btn-sm btn-red" onclick="deleteMatch(${m.id})">🗑</button></td></tr>`;
+  const un=(m.noElo?' <span class="badge badge-gold">no Elo</span>':'')+(noSt(m)?' <span class="badge badge-red">no class.</span>':'');
+  return `<tr><td>${first}</td><td style="${w?'color:var(--green)':''}">${t(m.team1)}</td><td><strong>${scoreText(m)}</strong>${un}</td><td style="${!w?'color:var(--green)':''}">${t(m.team2)}</td><td style="white-space:nowrap"><button class="btn btn-sm btn-blue" onclick="openMM(${m.id})">✏️</button> <button class="btn btn-sm btn-red" onclick="deleteMatch(${m.id})">🗑</button></td></tr>`;
 }
 
 function podium(t,tM){
@@ -1069,18 +1200,11 @@ function podium(t,tM){
   return `<div style="font-size:.8em;margin:3px 0">${r.map((x,i)=>['🥇','🥈','🥉'][i]+' '+x.ids.map(pn).join(' + ')+' ('+Math.round(x.pct*100)+'%)').join(' &nbsp; ')}${t.finished?'':' <span style="color:var(--text2)">(provvisorio)</span>'}</div>`;
 }
 
-function toggleFlag(id,flag){
-  const m=DB.matches.find(x=>x.id===id);
-  if(!m) return;
-  m[flag]=!m[flag];
-  recomputeAll(); saveDB(); refreshAll(); toast(flag==='noElo'?(m.noElo?'Elo disattivato':'Elo attivato'):(m.noStats?'Stats disattivate':'Stats attivate'));
-}
-
 function renderFree(){
   const el=document.getElementById('freeList');
   const fm=DB.matches.filter(m=>m.tournamentId===null).sort((a,b)=>(b.date||'').localeCompare(a.date||'')||b.id-a.id);
   if(!fm.length){ el.innerHTML='<div class="empty">Nessuna partita amichevole</div>'; return; }
-  el.innerHTML='<div class="tbl-wrap"><table><tr><th>Data</th><th>Team A</th><th>Set</th><th>Team B</th><th></th></tr>'+fm.map(m=>matchRow(m,(m.date||'').slice(5),true)).join('')+'</table></div>';
+  el.innerHTML='<div class="tbl-wrap"><table><tr><th>Data</th><th>Team A</th><th>Set</th><th>Team B</th><th></th></tr>'+fm.map(m=>matchRow(m,(m.date||'').slice(5))).join('')+'</table></div>';
 }
 
 let mmEdit=null;
@@ -1094,7 +1218,7 @@ function openMM(id){
   [0,1,2].forEach(i=>{ document.getElementById('mmA'+(i+1)).value=sets[i]?sets[i][0]:''; document.getElementById('mmB'+(i+1)).value=sets[i]?sets[i][1]:''; });
   document.getElementById('mmWin').value=m&&!sets.length?m.winner:'';
   document.getElementById('mmElo').checked=m?!m.noElo:true;
-  document.getElementById('mmStats').checked=m?!m.noStats:true;
+  document.getElementById('mmStats').checked=m?!noSt(m):true;
   document.getElementById('mmDate').value=m?(m.date||''):new Date().toISOString().slice(0,10);
   document.getElementById('mmDateRow').style.display=(!m||m.tournamentId===null)?'flex':'none';
   document.getElementById('mmTitle').textContent=m?'Modifica partita':'Nuova partita amichevole';
@@ -1139,6 +1263,24 @@ async function deleteMatch(id){
   recomputeAll(); saveDB(); refreshAll(); toast('Partita eliminata');
 }
 
+let eloSel=null;
+function showEloPoint(i){
+  const el=document.getElementById('eloPointInfo'); if(!el||!eloSel) return;
+  const {pid,pts,pm}=eloSel, m=pm[i]; if(!m) return;
+  const in1=m.team1.includes(pid), mine=in1?m.team1:m.team2, opp=in1?m.team2:m.team1;
+  const partner=mine.find(x=>x!==pid), won=in1===(m.winner==='A');
+  let sc;
+  if(m.sets&&m.sets.length) sc=m.sets.map(x=>in1?x[0]+'-'+x[1]:x[1]+'-'+x[0]).join(' ');
+  else if(m.scoreA!==null&&m.scoreA!==undefined) sc=in1?m.scoreA+'-'+m.scoreB:m.scoreB+'-'+m.scoreA;
+  else sc=won?'V-S':'S-V';
+  const d=m.eloChanges[pid], t=m.tournamentId===null?'Amichevole':'Torneo';
+  el.innerHTML=`<div style="background:var(--card2,rgba(255,255,255,.06));border-radius:8px;padding:8px;text-align:left">
+    <div style="color:${won?'var(--green)':'var(--red)'};font-weight:700">${won?'🏆 Vittoria':'❌ Sconfitta'} <span style="color:var(--text2);font-weight:400">· ${t}${m.date?' · '+m.date:''}</span></div>
+    <div style="margin-top:4px">Con <strong>${pn(partner)}</strong> contro <strong>${opp.map(pn).join(' + ')}</strong></div>
+    <div>Risultato: <strong>${sc}</strong></div>
+    <div>Elo: ${Math.round(pts[i-1])} → <strong>${Math.round(pts[i])}</strong> (${d>=0?'+':''}${d.toFixed(1)})</div></div>`;
+}
+
 function renderEloExtras(){
   const sel=document.getElementById('eloPlayer'), prev=sel.value;
   const chart=document.getElementById('eloChart'), det=document.getElementById('playerDetail');
@@ -1146,15 +1288,17 @@ function renderEloExtras(){
   if(!DB.players.length){ chart.innerHTML='<div class="empty">Nessun giocatore</div>'; det.innerHTML=''; return; }
   if(prev&&DB.players.some(p=>p.id==prev)) sel.value=prev;
   const pid=parseInt(sel.value), p=DB.players.find(x=>x.id===pid);
-  const ms=DB.matches.filter(m=>m.team1.includes(pid)||m.team2.includes(pid));
+  const ms=DB.matches.filter(m=>(m.team1.includes(pid)||m.team2.includes(pid))&&!noSt(m));
 
-  const pts=[p.initialElo];
-  ms.forEach(m=>{ if(m.eloChanges&&m.eloChanges[pid]!==undefined) pts.push(pts[pts.length-1]+m.eloChanges[pid]); });
+  const em=DB.matches.filter(m=>(m.team1.includes(pid)||m.team2.includes(pid))&&m.eloChanges&&m.eloChanges[pid]!==undefined);
+  const pts=[p.initialElo], pm=[null];
+  em.forEach(m=>{ pts.push(pts[pts.length-1]+m.eloChanges[pid]); pm.push(m); });
+  eloSel={pid,pts,pm};
   if(pts.length<2) chart.innerHTML='<div class="empty">Nessuna partita con Elo</div>';
   else {
     const W=320,H=150,mn=Math.min(...pts),mx=Math.max(...pts),rg=(mx-mn)||1;
     const X=i=>28+i*(W-36)/(pts.length-1), Y=v=>H-18-(v-mn)/rg*(H-36);
-    chart.innerHTML=`<svg viewBox="0 0 ${W} ${H}" style="width:100%"><polyline fill="none" stroke="#f59e0b" stroke-width="2" points="${pts.map((v,i)=>X(i)+','+Y(v)).join(' ')}"/>${pts.map((v,i)=>`<circle cx="${X(i)}" cy="${Y(v)}" r="2.5" fill="#f59e0b"/>`).join('')}<text x="2" y="${Y(mx)+4}" fill="#94a3b8" font-size="10">${Math.round(mx)}</text><text x="2" y="${Y(mn)+4}" fill="#94a3b8" font-size="10">${Math.round(mn)}</text></svg>`;
+    chart.innerHTML=`<svg viewBox="0 0 ${W} ${H}" style="width:100%"><polyline fill="none" stroke="#f59e0b" stroke-width="2" points="${pts.map((v,i)=>X(i)+','+Y(v)).join(' ')}"/>${pts.map((v,i)=>`<circle cx="${X(i)}" cy="${Y(v)}" r="${i?3:2.5}" fill="#f59e0b"/>`+(i?`<circle cx="${X(i)}" cy="${Y(v)}" r="11" fill="transparent" style="cursor:pointer" onclick="showEloPoint(${i})"/>`:'')).join('')}<text x="2" y="${Y(mx)+4}" fill="#94a3b8" font-size="10">${Math.round(mx)}</text><text x="2" y="${Y(mn)+4}" fill="#94a3b8" font-size="10">${Math.round(mn)}</text></svg><div id="eloPointInfo" style="font-size:.82em;color:var(--text2);margin-top:6px;text-align:center">Tocca un punto del grafico per vedere la partita</div>`;
   }
 
   let run=0,best=0;
@@ -2173,8 +2317,7 @@ function editTournament(id){
   document.getElementById('tEditName').value=t.name;
   document.getElementById('tEditDate').value=t.date||'';
   document.getElementById('tEditType').value=t.type||'rot';
-  updateEditFormatOptions();
-  document.getElementById('tEditFormat').value=t.format||'libero';
+  updateEditFormatOptions(t.format||'libero');
   document.getElementById('tEditGender').value=t.genderType||'mix';
   document.getElementById('tEditBg').classList.add('show');
 }
@@ -2208,12 +2351,8 @@ async function deleteTournament(id){
 
 // ===== REFRESH =====
 function refreshAll(){ ensureSeasons(); renderPlayers(); renderTournamentPanel(); renderElo(); renderSeason(); renderHistory(); renderStatsPanel(); renderFree(); renderEloExtras(); updateHistoricDropdowns(); updateBackupWarn(); }
-refreshAll(); updateFormatOptions();
-
-// PWA Service Worker registration
-if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js').catch(()=>{});
-}
+refreshAll(); updateFormatOptions(); cloudInit();
+if('serviceWorker' in navigator){ navigator.serviceWorker.register('sw.js').catch(()=>{}); }
 </script>
 </body>
 </html>
