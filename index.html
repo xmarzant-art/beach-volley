@@ -104,20 +104,20 @@
   <h1>🏐 Beach Volley <span>Championship</span></h1>
 </div>
 
-<div id="profBg" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:9000;align-items:flex-start;justify-content:center;padding:12px;overflow-y:auto">
-  <div style="background:var(--card);border-radius:14px;padding:14px;width:100%;max-width:420px;margin:auto">
+<div id="profBg" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:9000;align-items:flex-start;justify-content:center;padding:12px;overflow-y:auto">
+  <div style="background:var(--surface);border:1px solid var(--surface2);box-shadow:0 10px 40px rgba(0,0,0,.6);border-radius:14px;padding:14px;width:100%;max-width:420px;margin:auto">
     <div id="profBody"></div>
     <button class="btn btn-blue" style="width:100%;margin-top:10px" onclick="document.getElementById('profBg').style.display='none'">Chiudi</button>
   </div>
 </div>
 <input type="file" id="profFile" accept="image/*" style="display:none" onchange="profPhotoPicked(this)">
-<div id="cloudBar" style="display:none;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;padding:6px 10px;font-size:.8em;background:var(--card);border-bottom:1px solid var(--border,#334155)">
+<div id="cloudBar" style="display:none;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;padding:6px 10px;font-size:.8em;background:var(--surface);border-bottom:1px solid var(--border,#334155)">
   <span id="cloudStatus"></span>
   <button class="btn btn-sm btn-blue" id="cloudBtn" onclick="cloudToggle()"></button>
   <button class="btn btn-sm btn-green" id="cloudSeed" style="display:none" onclick="cloudSeed()">Carica dati di questo dispositivo online</button>
 </div>
-<div id="cloudBg" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:9999;align-items:center;justify-content:center;padding:16px">
-  <div style="background:var(--card);border-radius:12px;padding:16px;width:100%;max-width:320px">
+<div id="cloudBg" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:9999;align-items:center;justify-content:center;padding:16px">
+  <div style="background:var(--surface);border-radius:12px;padding:16px;width:100%;max-width:320px">
     <h3 style="margin-bottom:8px">🔑 Sblocca la modifica</h3>
     <input id="cloudPw" type="password" placeholder="Password" autocomplete="current-password" style="width:100%;margin-bottom:10px" onkeydown="if(event.key==='Enter')cloudUnlock()">
     <div class="row"><button class="btn btn-primary" onclick="cloudUnlock()">Sblocca</button><button class="btn btn-blue" onclick="document.getElementById('cloudBg').style.display='none'">Annulla</button></div>
